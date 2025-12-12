@@ -1,0 +1,34 @@
+# docker-compose.yml
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:7.0
+    container_name: signature_mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    environment:
+      MONGO_INITDB_DATABASE: digital-signature
+
+  api:
+    build: .
+    container_name: signature_api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./uploads:/app/uploads
+      - ./signed_documents:/app/signed_documents
+      - ./logs:/app/logs
+    environment:
+      - MONGODB_URI=mongodb://mongodb:27017/
+      - DATABASE_NAME=digital-signature
+      - MASTER_KEY=${MASTER_KEY}
+    depends_on:
+      - mongodb
+
+volumes:
+  mongodb_data:

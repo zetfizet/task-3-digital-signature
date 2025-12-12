@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Digital Signature System</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="container">
+            <div class="nav-brand">
+                <h2>🔐 Digital Signature System</h2>
+            </div>
+            <ul class="nav-menu">
+                <li><a href="/" class="active">Home</a></li>
+                <li><a href="/organizations-page">Organizations</a></li>
+                <li><a href="/sign-page">Sign PDF</a></li>
+                <li><a href="/verify-page">Verify PDF</a></li>
+                <li><a href="/documents-page">Documents</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <div class="hero">
+        <div class="container">
+            <h1>Selamat Datang di Digital Signature System</h1>
+            <p class="subtitle">Sistem keamanan untuk menandatangani dan memverifikasi dokumen PDF secara digital</p>
+            
+            <div class="features-grid">
+                <div class="feature-card">
+                    <div class="feature-icon">📝</div>
+                    <h3>Sign Documents</h3>
+                    <p>Tandatangani dokumen PDF dengan digital signature menggunakan RSA-2048 atau ECDSA P-256</p>
+                    <a href="/sign-page" class="btn btn-primary">Mulai Signing</a>
+                </div>
+
+                <div class="feature-card">
+                    <div class="feature-icon">✓</div>
+                    <h3>Verify Signatures</h3>
+                    <p>Verifikasi keaslian dan integritas dokumen yang telah ditandatangani</p>
+                    <a href="/verify-page" class="btn btn-primary">Mulai Verifikasi</a>
+                </div>
+
+                <div class="feature-card">
+                    <div class="feature-icon">🏢</div>
+                    <h3>Manage Organizations</h3>
+                    <p>Kelola organisasi, key pairs, dan certificates untuk digital signature</p>
+                    <a href="/organizations-page" class="btn btn-primary">Kelola Organizations</a>
+                </div>
+
+                <div class="feature-card">
+                    <div class="feature-icon">📂</div>
+                    <h3>View Documents</h3>
+                    <p>Lihat dan download dokumen yang telah ditandatangani</p>
+                    <a href="/documents-page" class="btn btn-primary">Lihat Dokumen</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="info-section">
+        <div class="container">
+            <h2>Fitur Sistem</h2>
+            <div class="info-grid">
+                <div class="info-item">
+                    <h4>🔒 Keamanan Tinggi</h4>
+                    <p>Private key dienkripsi dengan AES-256-GCM sebelum disimpan</p>
+                </div>
+                <div class="info-item">
+                    <h4>📜 Standar PKCS#7</h4>
+                    <p>Digital signature menggunakan standar PKCS#7/CMS</p>
+                </div>
+                <div class="info-item">
+                    <h4>✅ PAdES Compatible</h4>
+                    <p>Kompatibel dengan Adobe Reader dan Foxit Reader</p>
+                </div>
+                <div class="info-item">
+                    <h4>🔑 X.509 Certificates</h4>
+                    <p>Self-signed certificates untuk authenticity</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <footer class="footer">
+        <div class="container">
+            <p>&copy; 2024 Digital Signature System - Assignment 3 Information Security</p>
+        </div>
+    </footer>
+</body>
+</html>

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Signed Documents - Digital Signature System</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="container">
+            <div class="nav-brand">
+                <h2>🔐 Digital Signature System</h2>
+            </div>
+            <ul class="nav-menu">
+                <li><a href="/">Home</a></li>
+                <li><a href="/organizations-page">Organizations</a></li>
+                <li><a href="/sign-page">Sign PDF</a></li>
+                <li><a href="/verify-page">Verify PDF</a></li>
+                <li><a href="/documents-page" class="active">Documents</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <div class="container" style="margin-top: 100px;">
+        <h1>Signed Documents</h1>
+        
+        <div class="card">
+            <h2>View Documents by Organization</h2>
+            <div class="form-group">
+                <label for="organizationSelect">Select Organization</label>
+                <select id="organizationSelect" onchange="loadDocuments()">
+                    <option value="">Loading organizations...</option>
+                </select>
+            </div>
+            <button onclick="loadDocuments()" class="btn btn-secondary">
+                🔄 Refresh
+            </button>
+        </div>
+
+        <div id="documentsContainer" style="margin-top: 30px;"></div>
+
+        <!-- Loading Spinner -->
+        <div id="loadingSpinner" class="spinner" style="display: none;"></div>
+
+        <!-- Toast Notification -->
+        <div id="toast" class="toast"></div>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            loadOrganizationsForDocuments();
+        });
+
+        async function loadOrganizationsForDocuments() {
+            try {
+                const response = await fetch('/api/organizations');
+                const data = await response.json();
+
+                const select = document.getElementById('organizationSelect');
+                select.innerHTML = '<option value="">Select an organization</option>';
+
+                data.organizations.forEach(org => {
+                    const option = document.createElement('option');
+                    option.value = org._id;
+                    option.textContent = `${org.org_name} (${org.email})`;
+                    select.appendChild(option);
+                });
+
+            } catch (error) {
+                showToast('Error loading organizations: ' + error.message, 'error');
+            }
+        }
+
+        async function loadDocuments() {
+            const orgId = document.getElementById('organizationSelect').value;
+            
+            if (!orgId) {
+                showToast('Please select an organization', 'warning');
+                return;
+            }
+
+            showLoading();
+            
+            try {
+                const response = await fetch(`/api/signed-documents/${orgId}`);
+                const data = await response.json();
+
+                const container = document.getElementById('documentsContainer');
+                
+                if (data.documents.length === 0) {
+                    container.innerHTML = `
+                        <div class="card">
+                            <p class="text-muted">No signed documents found for this organization.</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                let html = `
+                    <div class="card">
+                        <h2>Documents (${data.count})</h2>
+                        <div class="table-responsive">
+                            <table class="table">
+                                <thead>
+                                    <tr>
+                                        <th>Original File</th>
+                                        <th>Signer</th>
+                                        <th>Signed At</th>
+                                        <th>Reason</th>
+                                        <th>Location</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                `;
+
+                data.documents.forEach(doc => {
+                    const signedFilename = doc.signed_filename;
+                    const signedDate = new Date(doc.signed_at).toLocaleString('id-ID');
+
+                    html += `
+                        <tr>
+                            <td>${doc.original_filename}</td>
+                            <td>${doc.signer_cn}</td>
+                            <td>${signedDate}</td>
+                            <td>${doc.reason || 'N/A'}</td>
+                            <td>${doc.location || 'N/A'}</td>
+                            <td>
+                                <a href="/api/download-signed/${signedFilename}" class="btn btn-sm btn-success" download>
+                                    ⬇️ Download
+                                </a>
+                            </td>
+                        </tr>
+                    `;
+                });
+
+                html += `
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                `;
+
+                container.innerHTML = html;
+
+            } catch (error) {
+                showToast('Error loading documents: ' + error.message, 'error');
+            } finally {
+                hideLoading();
+            }
+        }
+    </script>
+</body>
+</html>

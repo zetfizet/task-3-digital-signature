@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verify PDF - Digital Signature System</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="container">
+            <div class="nav-brand">
+                <h2>🔐 Digital Signature System</h2>
+            </div>
+            <ul class="nav-menu">
+                <li><a href="/">Home</a></li>
+                <li><a href="/organizations-page">Organizations</a></li>
+                <li><a href="/sign-page">Sign PDF</a></li>
+                <li><a href="/verify-page" class="active">Verify PDF</a></li>
+                <li><a href="/documents-page">Documents</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <div class="container" style="margin-top: 100px;">
+        <h1>Verify PDF Signature</h1>
+        
+        <div class="card">
+            <h2>Upload PDF to Verify</h2>
+            <form id="verifyPdfForm" enctype="multipart/form-data">
+                <div class="form-group">
+                    <label for="verifyPdfFile">Signed PDF File</label>
+                    <input type="file" id="verifyPdfFile" name="verifyPdfFile" accept=".pdf" required>
+                    <small class="text-muted">Upload a signed PDF to verify its signature</small>
+                </div>
+
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="detailedVerification" name="detailedVerification" checked>
+                        Show Detailed Information
+                    </label>
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-lg">
+                    ✓ Verify Signature
+                </button>
+            </form>
+        </div>
+
+        <!-- Verification Result -->
+        <div id="verificationResult" style="display: none; margin-top: 30px;"></div>
+
+        <!-- Loading Spinner -->
+        <div id="loadingSpinner" class="spinner" style="display: none;"></div>
+
+        <!-- Toast Notification -->
+        <div id="toast" class="toast"></div>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+    <script>
+        document.getElementById('verifyPdfForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const formData = new FormData();
+            formData.append('file', document.getElementById('verifyPdfFile').files[0]);
+            formData.append('detailed', document.getElementById('detailedVerification').checked);
+
+            showLoading();
+            
+            try {
+                const response = await fetch('/api/verify-pdf', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const result = await response.json();
+
+                if (response.ok) {
+                    displayVerificationResult(result);
+                } else {
+                    showToast(result.detail || 'Gagal memverifikasi PDF', 'error');
+                }
+            } catch (error) {
+                showToast('Error: ' + error.message, 'error');
+            } finally {
+                hideLoading();
+            }
+        });
+
+        function displayVerificationResult(result) {
+            const container = document.getElementById('verificationResult');
+            
+            if (!result.has_signature) {
+                container.innerHTML = `
+                    <div class="card alert-error">
+                        <h2>❌ No Signature Found</h2>
+                        <p>${result.error || 'This PDF does not contain any digital signatures.'}</p>
+                    </div>
+                `;
+                container.style.display = 'block';
+                return;
+            }
+
+            let html = '';
+
+            if (result.all_signatures_valid) {
+                html += `
+                    <div class="card alert-success">
+                        <h2>✓ All Signatures Valid</h2>
+                        <p>This document has ${result.signature_count} valid signature(s).</p>
+                        <p><small>Verified at: ${new Date(result.verified_at).toLocaleString('id-ID')}</small></p>
+                    </div>
+                `;
+            } else {
+                html += `
+                    <div class="card alert-error">
+                        <h2>❌ Invalid Signatures Detected</h2>
+                        <p>This document has ${result.signature_count} signature(s), but some are invalid.</p>
+                    </div>
+                `;
+            }
+
+            // Display each signature
+            result.signatures.forEach((sig, index) => {
+                const isValid = sig.valid;
+                const cardClass = isValid ? 'card' : 'card alert-error';
+                const statusIcon = isValid ? '✓' : '❌';
+                const statusText = isValid ? 'Valid' : 'Invalid';
+
+                html += `
+                    <div class="${cardClass}" style="margin-top: 20px;">
+                        <h3>${statusIcon} Signature ${index + 1}: ${statusText}</h3>
+                        
+                        <div class="signature-details">
+                            ${sig.error ? `
+                                <div class="alert-error">
+                                    <p><strong>Error:</strong> ${sig.error}</p>
+                                </div>
+                            ` : ''}
+                            
+                            <div class="detail-group">
+                                <h4>Signer Information</h4>
+                                <p><strong>Common Name:</strong> ${sig.signer_info.common_name || 'N/A'}</p>
+                                <p><strong>Organization:</strong> ${sig.signer_info.organization || 'N/A'}</p>
+                                <p><strong>Email:</strong> ${sig.signer_info.email || 'N/A'}</p>
+                                <p><strong>Serial Number:</strong> <code>${sig.signer_info.serial_number}</code></p>
+                            </div>
+
+                            <div class="detail-group">
+                                <h4>Validity</h4>
+                                <p><strong>Valid From:</strong> ${new Date(sig.signer_info.valid_from).toLocaleString('id-ID')}</p>
+                                <p><strong>Valid Until:</strong> ${new Date(sig.signer_info.valid_until).toLocaleString('id-ID')}</p>
+                                <p><strong>Is Expired:</strong> ${sig.signer_info.is_expired ? 'Yes ⚠️' : 'No ✓'}</p>
+                            </div>
+
+                            <div class="detail-group">
+                                <h4>Signature Details</h4>
+                                <p><strong>Signature Intact:</strong> ${sig.intact ? '✓ Yes' : '❌ No'}</p>
+                                <p><strong>Certificate Trusted:</strong> ${sig.trusted ? '✓ Yes' : '❌ No'}</p>
+                                <p><strong>Document Intact:</strong> ${sig.document_intact ? '✓ Yes' : '❌ No'}</p>
+                                <p><strong>Coverage Level:</strong> ${sig.coverage_level}</p>
+                                ${sig.signing_time ? `<p><strong>Signing Time:</strong> ${new Date(sig.signing_time).toLocaleString('id-ID')}</p>` : ''}
+                            </div>
+
+                            ${sig.reason || sig.location || sig.contact_info ? `
+                                <div class="detail-group">
+                                    <h4>Additional Information</h4>
+                                    ${sig.reason ? `<p><strong>Reason:</strong> ${sig.reason}</p>` : ''}
+                                    ${sig.location ? `<p><strong>Location:</strong> ${sig.location}</p>` : ''}
+                                    ${sig.contact_info ? `<p><strong>Contact:</strong> ${sig.contact_info}</p>` : ''}
+                                </div>
+                            ` : ''}
+
+                            ${sig.certificate_details ? `
+                                <div class="detail-group">
+                                    <h4>Certificate Details</h4>
+                                    <p><strong>Version:</strong> ${sig.certificate_details.version}</p>
+                                    <p><strong>Signature Algorithm:</strong> ${sig.certificate_details.signature_algorithm}</p>
+                                    <p><strong>Is Self-Signed:</strong> ${sig.certificate_details.is_self_signed ? 'Yes' : 'No'}</p>
+                                    <p><strong>SHA256 Fingerprint:</strong><br><code style="word-break: break-all;">${sig.certificate_details.fingerprint_sha256}</code></p>
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                `;
+            });
+
+            container.innerHTML = html;
+            container.style.display = 'block';
+            container.scrollIntoView({ behavior: 'smooth' });
+        }
+    </script>
+</body>
+</html>

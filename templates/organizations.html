@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manage Organizations - Digital Signature System</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="container">
+            <div class="nav-brand">
+                <h2>🔐 Digital Signature System</h2>
+            </div>
+            <ul class="nav-menu">
+                <li><a href="/">Home</a></li>
+                <li><a href="/organizations-page" class="active">Organizations</a></li>
+                <li><a href="/sign-page">Sign PDF</a></li>
+                <li><a href="/verify-page">Verify PDF</a></li>
+                <li><a href="/documents-page">Documents</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <div class="container" style="margin-top: 100px;">
+        <h1>Manage Organizations</h1>
+        
+        <!-- Create Organization Form -->
+        <div class="card">
+            <h2>Create New Organization</h2>
+            <form id="createOrgForm">
+                <div class="form-group">
+                    <label for="orgName">Organization Name</label>
+                    <input type="text" id="orgName" name="orgName" required placeholder="PT Example Corp">
+                </div>
+                <div class="form-group">
+                    <label for="orgEmail">Email</label>
+                    <input type="email" id="orgEmail" name="orgEmail" required placeholder="admin@example.com">
+                </div>
+                <button type="submit" class="btn btn-primary">Create Organization</button>
+            </form>
+        </div>
+
+        <!-- Organizations List -->
+        <div class="card" style="margin-top: 30px;">
+            <h2>Organizations List</h2>
+            <button onclick="loadOrganizations()" class="btn btn-secondary" style="margin-bottom: 20px;">
+                🔄 Refresh
+            </button>
+            <div id="organizationsList"></div>
+        </div>
+
+        <!-- Setup Keypair Modal -->
+        <div id="keypairModal" class="modal">
+            <div class="modal-content">
+                <span class="close" onclick="closeKeypairModal()">&times;</span>
+                <h2>Setup Key Pair & Certificate</h2>
+                <form id="setupKeypairForm">
+                    <input type="hidden" id="setupOrgId" name="orgId">
+                    
+                    <div class="form-group">
+                        <label for="algorithm">Algorithm</label>
+                        <select id="algorithm" name="algorithm">
+                            <option value="RSA">RSA</option>
+                            <option value="ECDSA">ECDSA</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group" id="keySizeGroup">
+                        <label for="keySize">Key Size (bits)</label>
+                        <select id="keySize" name="keySize">
+                            <option value="2048">2048</option>
+                            <option value="3072">3072</option>
+                            <option value="4096">4096</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="password">Password (Optional)</label>
+                        <input type="password" id="password" name="password" placeholder="Leave empty for no password">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="country">Country Code</label>
+                        <input type="text" id="country" name="country" value="ID" maxlength="2">
+                    </div>
+
+                    <button type="submit" class="btn btn-primary">Setup Key Pair</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Loading Spinner -->
+        <div id="loadingSpinner" class="spinner" style="display: none;"></div>
+
+        <!-- Toast Notification -->
+        <div id="toast" class="toast"></div>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+    <script>
+        // Load organizations on page load
+        document.addEventListener('DOMContentLoaded', function() {
+            loadOrganizations();
+        });
+
+        // Create organization form submit
+        document.getElementById('createOrgForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const formData = {
+                org_name: document.getElementById('orgName').value,
+                email: document.getElementById('orgEmail').value
+            };
+
+            showLoading();
+            
+            try {
+                const response = await fetch('/api/organizations', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(formData)
+                });
+
+                const result = await response.json();
+
+                if (response.ok) {
+                    showToast('Organization berhasil dibuat!', 'success');
+                    document.getElementById('createOrgForm').reset();
+                    loadOrganizations();
+                } else {
+                    showToast(result.detail || 'Gagal membuat organization', 'error');
+                }
+            } catch (error) {
+                showToast('Error: ' + error.message, 'error');
+            } finally {
+                hideLoading();
+            }
+        });
+
+        // Algorithm change handler
+        document.getElementById('algorithm').addEventListener('change', function() {
+            const keySizeGroup = document.getElementById('keySizeGroup');
+            if (this.value === 'ECDSA') {
+                keySizeGroup.style.display = 'none';
+            } else {
+                keySizeGroup.style.display = 'block';
+            }
+        });
+
+        // Setup keypair form submit
+        document.getElementById('setupKeypairForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const orgId = document.getElementById('setupOrgId').value;
+            const algorithm = document.getElementById('algorithm').value;
+            const keySize = parseInt(document.getElementById('keySize').value);
+            const password = document.getElementById('password').value;
+            const country = document.getElementById('country').value;
+
+            const formData = {
+                algorithm: algorithm,
+                key_size: keySize,
+                password: password || null,
+                country: country
+            };
+
+            showLoading();
+            
+            try {
+                const response = await fetch(`/api/organizations/${orgId}/setup-keypair`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(formData)
+                });
+
+                const result = await response.json();
+
+                if (response.ok) {
+                    showToast('Key pair berhasil di-setup!', 'success');
+                    closeKeypairModal();
+                    loadOrganizations();
+                } else {
+                    showToast(result.detail || 'Gagal setup key pair', 'error');
+                }
+            } catch (error) {
+                showToast('Error: ' + error.message, 'error');
+            } finally {
+                hideLoading();
+            }
+        });
+
+        async function loadOrganizations() {
+            showLoading();
+            
+            try {
+                const response = await fetch('/api/organizations');
+                const data = await response.json();
+
+                const container = document.getElementById('organizationsList');
+                
+                if (data.organizations.length === 0) {
+                    container.innerHTML = '<p class="text-muted">Belum ada organization. Silakan buat yang baru.</p>';
+                    return;
+                }
+
+                let html = '<div class="table-responsive"><table class="table"><thead><tr><th>Name</th><th>Email</th><th>Has Keypair</th><th>Actions</th></tr></thead><tbody>';
+
+                data.organizations.forEach(org => {
+                    html += `
+                        <tr>
+                            <td>${org.org_name}</td>
+                            <td>${org.email}</td>
+                            <td>
+                                ${org.has_keypair 
+                                    ? '<span class="badge badge-success">Yes</span>' 
+                                    : '<span class="badge badge-warning">No</span>'}
+                            </td>
+                            <td>
+                                ${!org.has_keypair 
+                                    ? `<button onclick="openKeypairModal('${org._id}')" class="btn btn-sm btn-primary">Setup Keypair</button>`
+                                    : '<span class="text-success">✓ Configured</span>'}
+                            </td>
+                        </tr>
+                    `;
+                });
+
+                html += '</tbody></table></div>';
+                container.innerHTML = html;
+
+            } catch (error) {
+                showToast('Error loading organizations: ' + error.message, 'error');
+            } finally {
+                hideLoading();
+            }
+        }
+
+        function openKeypairModal(orgId) {
+            document.getElementById('setupOrgId').value = orgId;
+            document.getElementById('keypairModal').style.display = 'block';
+        }
+
+        function closeKeypairModal() {
+            document.getElementById('keypairModal').style.display = 'none';
+            document.getElementById('setupKeypairForm').reset();
+        }
+
+        // Close modal when clicking outside
+        window.onclick = function(event) {
+            const modal = document.getElementById('keypairModal');
+            if (event.target == modal) {
+                closeKeypairModal();
+            }
+        }
+    </script>
+</body>
+</html>

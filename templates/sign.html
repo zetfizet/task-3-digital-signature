@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign PDF - Digital Signature System</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="container">
+            <div class="nav-brand">
+                <h2>🔐 Digital Signature System</h2>
+            </div>
+            <ul class="nav-menu">
+                <li><a href="/">Home</a></li>
+                <li><a href="/organizations-page">Organizations</a></li>
+                <li><a href="/sign-page" class="active">Sign PDF</a></li>
+                <li><a href="/verify-page">Verify PDF</a></li>
+                <li><a href="/documents-page">Documents</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <div class="container" style="margin-top: 100px;">
+        <h1>Sign PDF Document</h1>
+        
+        <div class="card">
+            <h2>Upload & Sign PDF</h2>
+            <form id="signPdfForm" enctype="multipart/form-data">
+                <div class="form-group">
+                    <label for="organization">Select Organization</label>
+                    <select id="organization" name="organization" required>
+                        <option value="">Loading organizations...</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="pdfFile">PDF File</label>
+                    <input type="file" id="pdfFile" name="pdfFile" accept=".pdf" required>
+                    <small class="text-muted">Only PDF files are allowed</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="signPassword">Password (if set during keypair setup)</label>
+                    <input type="password" id="signPassword" name="signPassword" placeholder="Leave empty if no password">
+                </div>
+
+                <div class="form-group">
+                    <label for="reason">Reason for Signing</label>
+                    <input type="text" id="reason" name="reason" value="Document Approval" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="location">Location</label>
+                    <input type="text" id="location" name="location" value="Surabaya, Indonesia" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="contactInfo">Contact Info (Optional)</label>
+                    <input type="text" id="contactInfo" name="contactInfo" placeholder="email@example.com">
+                </div>
+
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="visibleSignature" name="visible_signature" checked>
+                        Show visible signature on PDF
+                    </label>
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-lg">
+                    📝 Sign Document
+                </button>
+            </form>
+        </div>
+
+        <!-- Result Card -->
+        <div id="resultCard" class="card" style="display: none; margin-top: 30px;">
+            <h2>✓ Signing Success!</h2>
+            <div id="resultContent"></div>
+        </div>
+
+        <!-- Loading Spinner -->
+        <div id="loadingSpinner" class="spinner" style="display: none;"></div>
+
+        <!-- Toast Notification -->
+        <div id="toast" class="toast"></div>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+    <script>
+        // Load organizations on page load
+        document.addEventListener('DOMContentLoaded', function() {
+            loadOrganizationsForSigning();
+        });
+
+        async function loadOrganizationsForSigning() {
+            try {
+                const response = await fetch('/api/organizations');
+                const data = await response.json();
+
+                const select = document.getElementById('organization');
+                select.innerHTML = '<option value="">Select an organization</option>';
+
+                // Only show organizations with keypair
+                const orgsWithKeypair = data.organizations.filter(org => org.has_keypair);
+
+                if (orgsWithKeypair.length === 0) {
+                    select.innerHTML = '<option value="">No organizations with keypair found</option>';
+                    showToast('Please setup keypair for at least one organization first', 'warning');
+                    return;
+                }
+
+                orgsWithKeypair.forEach(org => {
+                    const option = document.createElement('option');
+                    option.value = org._id;
+                    option.textContent = `${org.org_name} (${org.email})`;
+                    select.appendChild(option);
+                });
+
+            } catch (error) {
+                showToast('Error loading organizations: ' + error.message, 'error');
+            }
+        }
+
+        document.getElementById('signPdfForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    
+    // Validate file
+    const fileInput = document.getElementById('pdfFile');
+    if (!fileInput.files[0]) {
+        showToast('Please select a PDF file', 'error');
+        return;
+    }
+    
+    // Validate organization
+    const orgId = document.getElementById('organization').value;
+    if (!orgId) {
+        showToast('Please select an organization', 'error');
+        return;
+    }
+    
+    const formData = new FormData();
+    formData.append('file', fileInput.files[0]);
+    formData.append('org_id', orgId);
+    formData.append('password', document.getElementById('signPassword').value || '');
+    formData.append('reason', document.getElementById('reason').value);
+    formData.append('location', document.getElementById('location').value);
+    formData.append('contact_info', document.getElementById('contactInfo').value || '');
+    formData.append('visible_signature', document.getElementById('visibleSignature').checked);
+
+    showLoading();
+    
+    try {
+        const response = await fetch('/api/sign-pdf', {
+            method: 'POST',
+            body: formData
+        });
+
+        const result = await response.json();
+
+        if (response.ok) {
+            showToast('PDF berhasil ditandatangani!', 'success');
+            displaySignResult(result);
+            document.getElementById('signPdfForm').reset();
+            loadOrganizationsForSigning();
+        } else {
+            // Show detailed error
+            const errorMsg = result.detail || 'Gagal menandatangani PDF';
+            showToast(errorMsg, 'error');
+            console.error('Signing error:', result);
+        }
+    } catch (error) {
+        showToast('Error: ' + error.message, 'error');
+        console.error('Request error:', error);
+    } finally {
+        hideLoading();
+    }
+});
+
+        function displaySignResult(result) {
+            const resultCard = document.getElementById('resultCard');
+            const resultContent = document.getElementById('resultContent');
+
+            const signedFilename = result.signed_pdf_path.split(/[\\/]/).pop();
+
+            resultContent.innerHTML = `
+                <div class="result-info">
+                    <p><strong>Signer:</strong> ${result.signer}</p>
+                    <p><strong>Signed At:</strong> ${new Date(result.signed_at).toLocaleString('id-ID')}</p>
+                    <p><strong>File:</strong> ${signedFilename}</p>
+                    <p><strong>Signature Hash:</strong> <code>${result.signature_hash.substring(0, 32)}...</code></p>
+                </div>
+                <div style="margin-top: 20px;">
+                    <a href="/api/download-signed/${signedFilename}" class="btn btn-success" download>
+                        ⬇️ Download Signed PDF
+                    </a>
+                    <a href="/verify-page" class="btn btn-primary">
+                        ✓ Verify This Document
+                    </a>
+                </div>
+            `;
+
+            resultCard.style.display = 'block';
+            resultCard.scrollIntoView({ behavior: 'smooth' });
+        }
+    </script>
+</body>
+</html>
