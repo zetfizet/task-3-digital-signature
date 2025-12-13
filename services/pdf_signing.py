@@ -1,8 +1,10 @@
-# services/pdf_signing.py - REMOVE VERIFICATION, TRUST THE SIGNING
+# services/pdf_signing.py - COMPLETE WORKING VERSION
 from pyhanko.sign import signers
 from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 from pyhanko.sign.signers.pdf_signer import PdfSignatureMetadata
 from pyhanko.sign.fields import SigFieldSpec
+from pyhanko.pdf_utils.text import TextBoxStyle
+from pyhanko.stamp import TextStampStyle
 from cryptography.hazmat.primitives import serialization
 from datetime import datetime, timezone
 import os
@@ -30,12 +32,12 @@ class PDFSigningService:
         self.cert_service = CertificateManagementService()
     
     def sign_pdf_sync(self, org_id: ObjectId, input_pdf_path: str, 
-                 output_pdf_path: str, password: str = None,
-                 reason: str = "Document Approval",
-                 location: str = "Surabaya, Indonesia",
-                 contact_info: str = None,
-                 visible_signature: bool = True):
-        """Sign PDF"""
+                     output_pdf_path: str, password: str = None,
+                     reason: str = "Document Approval",
+                     location: str = "Surabaya, Indonesia",
+                     contact_info: str = None,
+                     visible_signature: bool = True):
+        """Sign PDF with optional visible signature"""
         logger.info(f"Starting PDF signing for org_id: {org_id}")
         
         temp_key_file = None
@@ -79,47 +81,98 @@ class PDFSigningService:
                 key_passphrase=None
             )
             
-            # Metadata
-            signature_meta = PdfSignatureMetadata(
-                field_name='Signature1',
-                reason=reason,
-                location=location,
-                name=cert_info['subject_cn']
-            )
-            
-            logger.info("Signing PDF...")
+            logger.info(f"Signing PDF (visible: {visible_signature})...")
             
             # Sign
             with open(input_pdf_path, 'rb') as inf:
                 w = IncrementalPdfFileWriter(inf, strict=False)
                 
-                # Create field spec
-                new_field_spec = SigFieldSpec(
-                    sig_field_name='Signature1',
-                    box=None  # INVISIBLE
-                )
-                
-                # Sign
-                out = signers.sign_pdf(
-                    w,
-                    signature_meta=signature_meta,
-                    signer=signer,
-                    existing_fields_only=False,
-                    new_field_spec=new_field_spec
-                )
+                if visible_signature:
+                    # Create visible signature with custom appearance
+                    logger.info("Creating visible signature appearance...")
+                    
+                    # Create signature timestamp
+                    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+                    
+                    # Create text stamp style
+                    stamp_style = TextStampStyle(
+                        stamp_text=(
+                            f"Digitally signed by\n"
+                            f"%(signer)s\n"
+                            f"Date: {timestamp}\n"
+                            f"Reason: {reason}"
+                        ),
+                        text_box_style=TextBoxStyle(
+                            font_size=9,
+                            leading=11
+                        ),
+                        border_width=1
+                    )
+                    
+                    # Signature metadata
+                    signature_meta = PdfSignatureMetadata(
+                        field_name='Signature1',
+                        reason=reason,
+                        location=location,
+                        name=cert_info['subject_cn']
+                    )
+                    
+                    # Create field spec
+                    new_field_spec = SigFieldSpec(
+                        sig_field_name='Signature1',
+                        box=(10, 10, 310, 90)
+                    )
+                    
+                    # Create PdfSigner
+                    pdf_signer = signers.PdfSigner(
+                        signature_meta=signature_meta,
+                        signer=signer,
+                        stamp_style=stamp_style,
+                        new_field_spec=new_field_spec  # Pass here
+                    )
+                    
+                    # Sign (no new_field_spec parameter)
+                    out = pdf_signer.sign_pdf(w, existing_fields_only=False)
+                    
+                else:
+                    # Invisible signature
+                    logger.info("Creating invisible signature...")
+                    
+                    # Signature metadata
+                    signature_meta = PdfSignatureMetadata(
+                        field_name='Signature1',
+                        reason=reason,
+                        location=location,
+                        name=cert_info['subject_cn']
+                    )
+                    
+                    # Create field spec without box
+                    new_field_spec = SigFieldSpec(
+                        sig_field_name='Signature1',
+                        box=None
+                    )
+                    
+                    # Sign without stamp
+                    out = signers.sign_pdf(
+                        w,
+                        signature_meta=signature_meta,
+                        signer=signer,
+                        existing_fields_only=False,
+                        new_field_spec=new_field_spec
+                    )
                 
                 # Write
                 logger.info(f"Writing to: {output_pdf_path}")
                 with open(output_pdf_path, 'wb') as outf:
                     outf.write(out.getbuffer())
             
-            # Clean up
+            # Clean up temp files
             if temp_key_file and os.path.exists(temp_key_file.name):
                 os.unlink(temp_key_file.name)
             if temp_cert_file and os.path.exists(temp_cert_file.name):
                 os.unlink(temp_cert_file.name)
             
-            # Hash
+            # Calculate hash
             import hashlib
             with open(output_pdf_path, 'rb') as f:
                 signature_hash = hashlib.sha256(f.read()).hexdigest()
@@ -143,7 +196,8 @@ class PDFSigningService:
                 'signer_cn': cert_info['subject_cn'],
                 'certificate_id': cert_doc['_id'],
                 'reason': reason,
-                'location': location
+                'location': location,
+                'visible_signature': visible_signature
             }
             
             result = db.db.signed_documents.insert_one(doc_metadata)
@@ -163,6 +217,7 @@ class PDFSigningService:
         except Exception as e:
             logger.error(f"Error signing PDF: {str(e)}", exc_info=True)
             
+            # Cleanup on error
             try:
                 if temp_key_file and os.path.exists(temp_key_file.name):
                     os.unlink(temp_key_file.name)

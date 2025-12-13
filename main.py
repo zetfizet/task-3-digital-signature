@@ -12,6 +12,7 @@ import os
 import sys
 import shutil
 from pathlib import Path
+import time
 import logging
 
 # Add current directory to Python path
@@ -231,83 +232,104 @@ async def setup_keypair(org_id: str, setup_data: KeypairSetup):
 async def sign_pdf(
     file: UploadFile = File(...),
     org_id: str = Form(...),
-    password: Optional[str] = Form(None),
+    password: str = Form(None),
     reason: str = Form("Document Approval"),
     location: str = Form("Surabaya, Indonesia"),
-    contact_info: Optional[str] = Form(None),
-    visible_signature: bool = Form(True)
+    visible_signature: str = Form("false")  # Changed to str
 ):
-    """Sign PDF document"""
-    input_path = None
+    """Sign PDF document - AUTO-GENERATES KEYPAIR IF NOT EXISTS"""
+    temp_path = None
+    output_path = None
+    
     try:
-        # Validate organization
-        try:
-            org = org_service.get_organization(ObjectId(org_id))
-            if not org:
-                raise HTTPException(status_code=404, detail="Organization tidak ditemukan")
-            if not org.get('has_keypair'):
-                raise HTTPException(status_code=400, detail="Organization belum memiliki keypair")
-        except Exception as e:
-            logger.error(f"Error validating organization: {e}")
-            raise HTTPException(status_code=400, detail=f"Invalid organization: {str(e)}")
+        org_object_id = ObjectId(org_id)
+        
+        # Convert visible_signature string to boolean
+        visible_sig_bool = visible_signature.lower() in ('true', '1', 'yes', 'on')
+        
+        # CHECK: Does organization exist?
+        org = db.db.organizations.find_one({'_id': org_object_id})
+        if not org:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        
+        # CHECK: Does organization have keypair?
+        existing_keypair = db.db.key_pairs.find_one({'org_id': org_object_id})
+        
+        if not existing_keypair:
+            logger.info(f"No keypair found for org {org_id}, auto-generating...")
+            
+            try:
+                result = org_service.setup_keypair_and_certificate(
+                    org_id=org_object_id,
+                    algorithm='RSA-2048',
+                    password=password if password and password.strip() else None
+                )
+                logger.info(f"✓ Auto-generated keypair and certificate for {org['name']}")
+            except Exception as e:
+                logger.error(f"Failed to auto-generate keypair: {e}")
+                raise HTTPException(
+                    status_code=500, 
+                    detail=f"Failed to generate keypair and certificate: {str(e)}"
+                )
         
         # Validate file
         if not file.filename.lower().endswith('.pdf'):
-            raise HTTPException(status_code=400, detail="File harus berformat PDF")
+            raise HTTPException(status_code=400, detail="File must be PDF")
         
         # Save uploaded file
-        import time
         timestamp = int(time.time())
-        safe_filename = f"{timestamp}_{file.filename}"
-        input_path = os.path.join(config.UPLOAD_FOLDER, safe_filename)
+        filename = f"{timestamp}_{file.filename}"
+        temp_path = os.path.join(config.UPLOAD_FOLDER, filename)
         
-        with open(input_path, 'wb') as buffer:
+        logger.info(f"File uploaded: {temp_path}")
+        
+        with open(temp_path, 'wb') as buffer:
             content = await file.read()
             buffer.write(content)
         
-        logger.info(f"File uploaded: {input_path}")
-        
-        # Generate output filename
+        # Generate output path
         name, ext = os.path.splitext(file.filename)
         output_filename = f"{name}_signed_{timestamp}{ext}"
         output_path = os.path.join(config.SIGNED_FOLDER, output_filename)
         
-        logger.info(f"Starting PDF signing process...")
+        logger.info(f"Starting PDF signing process (visible: {visible_sig_bool})...")
         
-        # Convert visible_signature to boolean
-        if isinstance(visible_signature, str):
-            visible_signature = visible_signature.lower() in ['true', '1', 'yes']
-        
-        # Sign PDF - CALL ASYNC VERSION
-        result = await signing_service.sign_pdf_async(  # Changed to async
-            org_id=ObjectId(org_id),
-            input_pdf_path=input_path,
+        # Sign PDF
+        result = await signing_service.sign_pdf_async(
+            org_id=org_object_id,
+            input_pdf_path=temp_path,
             output_pdf_path=output_path,
-            password=password if password else None,
+            password=password,
             reason=reason,
             location=location,
-            contact_info=contact_info if contact_info else None,
-            visible_signature=visible_signature
+            visible_signature=visible_sig_bool
         )
         
-        # Clean up uploaded file
-        if os.path.exists(input_path):
-            os.remove(input_path)
+        # Cleanup temp file
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
         
         logger.info(f"PDF signed successfully: {output_filename}")
         
-        return result
+        return {
+            'success': True,
+            'message': 'PDF signed successfully',
+            'signed_filename': output_filename,
+            **result
+        }
         
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error signing PDF: {str(e)}", exc_info=True)
-        if input_path and os.path.exists(input_path):
-            try:
-                os.remove(input_path)
-            except:
-                pass
-        raise HTTPException(status_code=500, detail=f"Gagal menandatangani PDF: {str(e)}")
+        logger.error(f"Error signing PDF: {e}")
+        
+        # Cleanup on error
+        if temp_path and os.path.exists(temp_path):
+            os.remove(temp_path)
+        if output_path and os.path.exists(output_path):
+            os.remove(output_path)
+        
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/download-signed/{filename}")
 async def download_signed_pdf(filename: str):
